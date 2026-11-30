@@ -85,6 +85,19 @@ For a clean exit, it's recommended to log out of the stream when you're done.
 
 .. automethod:: schwab.streaming.StreamClient.logout
 
+-------------------------
+Closing the Connection
+-------------------------
+
+``logout()`` closes the underlying socket when it completes, whether it
+succeeded or not. If you need to release the connection without a server-side
+logout — for instance after a failed login or when shutting down a
+long-running process — use ``close()``. ``StreamClient`` is also an async
+context manager, so ``async with StreamClient(client) as stream:`` closes the
+connection on exit.
+
+.. automethod:: schwab.streaming.StreamClient.close
+
 
 ----------------------
 Subscribing to Streams

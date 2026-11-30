@@ -398,13 +398,43 @@ class StreamClient(EnumEnforcer):
         Performs a logout operation on the stream. After this method is called,
         no further stream operations are possible. The client must be
         re-initialized with :meth:`login` to perform further operations.
+
+        The underlying socket is closed regardless of whether the logout
+        succeeds, since the stream session is ended either way.
         '''
         request, request_id = self._make_request(
             service='ADMIN', command='LOGOUT',
             parameters={})
         async with self._lock:
-            await self._send({'requests': [request]})
-            await self._await_response(request_id, 'ADMIN', 'LOGOUT')
+            try:
+                await self._send({'requests': [request]})
+                await self._await_response(request_id, 'ADMIN', 'LOGOUT')
+            finally:
+                await self.close()
+
+    ##########################################################################
+    # CLOSE
+
+    async def close(self):
+        '''
+        Closes the underlying websocket connection and releases it. Idempotent:
+        safe to call multiple times, including on a client that was never
+        logged in. After closing, stream operations raise ``ValueError`` until
+        the client is re-initialized with :meth:`login`.
+
+        Note this does *not* log out of the stream session — use
+        :meth:`logout` for a clean server-side logout.
+        '''
+        socket = self._socket
+        self._socket = None
+        if socket is not None:
+            await socket.close()
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, exc_type, exc_val, exc_tb):
+        await self.close()
 
     ##########################################################################
     # ACCT_ACTIVITY

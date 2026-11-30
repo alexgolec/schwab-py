@@ -400,6 +400,97 @@ class StreamClientTest(IsolatedAsyncioTestCase):
         with self.assertRaises(schwab.streaming.UnexpectedResponseCode):
             await self.client.logout()
 
+    ##########################################################################
+    # CLOSE
+
+    @no_duplicates
+    @patch('schwab.streaming.ws_client.connect', new_callable=AsyncMock)
+    async def test_logout_closes_socket(self, ws_connect):
+        socket = await self.login_and_get_socket(ws_connect)
+
+        socket.recv.side_effect = [json.dumps(self.success_response(
+            1, 'ADMIN', 'LOGOUT'))]
+
+        await self.client.logout()
+
+        socket.close.assert_awaited_once()
+        self.assertIsNone(self.client._socket)
+
+    @no_duplicates
+    @patch('schwab.streaming.ws_client.connect', new_callable=AsyncMock)
+    async def test_logout_failure_closes_socket(self, ws_connect):
+        socket = await self.login_and_get_socket(ws_connect)
+
+        response = self.success_response(1, 'ADMIN', 'LOGOUT')
+        response['response'][0]['content']['code'] = 9
+        socket.recv.side_effect = [json.dumps(response)]
+
+        with self.assertRaises(schwab.streaming.UnexpectedResponseCode):
+            await self.client.logout()
+
+        socket.close.assert_awaited_once()
+        self.assertIsNone(self.client._socket)
+
+    @no_duplicates
+    @patch('schwab.streaming.ws_client.connect', new_callable=AsyncMock)
+    async def test_close_after_login(self, ws_connect):
+        socket = await self.login_and_get_socket(ws_connect)
+
+        await self.client.close()
+
+        socket.close.assert_awaited_once()
+        self.assertIsNone(self.client._socket)
+
+        # Stream operations now fail with the not-open error
+        with self.assertRaisesRegex(ValueError, 'Socket not open'):
+            await self.client.level_one_equity_subs(['AAPL'])
+
+    @no_duplicates
+    @patch('schwab.streaming.ws_client.connect', new_callable=AsyncMock)
+    async def test_close_idempotent(self, ws_connect):
+        socket = await self.login_and_get_socket(ws_connect)
+
+        await self.client.close()
+        await self.client.close()
+
+        # The socket close is only invoked once: the reference is
+        # cleared on the first call
+        socket.close.assert_awaited_once()
+
+    @no_duplicates
+    async def test_close_safe_when_never_logged_in(self):
+        await self.client.close()
+
+    @no_duplicates
+    @patch('schwab.streaming.ws_client.connect', new_callable=AsyncMock)
+    async def test_login_after_close(self, ws_connect):
+        await self.login_and_get_socket(ws_connect)
+        await self.client.close()
+
+        # A fresh login re-initializes the socket
+        socket = AsyncMock()
+        ws_connect.return_value = socket
+        socket.recv.side_effect = [json.dumps(self.success_response(
+            1, 'ADMIN', 'LOGIN'))]
+        await self.client.login()
+        self.assertIs(self.client._socket, socket)
+
+    @no_duplicates
+    @patch('schwab.streaming.ws_client.connect', new_callable=AsyncMock)
+    async def test_async_context_manager_closes_on_exit(self, ws_connect):
+        preferences = account_preferences()
+        self.http_client.get_user_preferences.return_value = MockResponse(
+            preferences, 200)
+        socket = AsyncMock()
+        ws_connect.return_value = socket
+
+        async with StreamClient(self.http_client) as client:
+            socket.recv.side_effect = [json.dumps(self.success_response(
+                0, 'ADMIN', 'LOGIN'))]
+            await client.login()
+
+        socket.close.assert_awaited_once()
+
 
     ##########################################################################
     # ACCT_ACTIVITY

@@ -189,14 +189,14 @@ def test_double_login(live_client, stream_client, stream_loop):
 
 def test_logout_closes_session(live_client, stream_client,
                                stream_loop):
-    '''After logout() the server closes the socket and further
-    stream operations fail: subscribing raises websockets'
-    ConnectionClosed. The server-side session is keyed on the
-    streamerInfo customer/correl IDs — logging out ANY client with
-    this identity kills the shared session — so this test uses the
-    module client and re-logs-in to restore it for later tests.'''
+    '''After logout() the client closes the socket itself, so further
+    stream operations fail fast with ValueError before touching the
+    wire. The server-side session is keyed on the streamerInfo
+    customer/correl IDs — logging out ANY client with this identity
+    kills the shared session — so this test uses the module client
+    and re-logs-in to restore it for later tests.'''
     stream_loop.run_until_complete(stream_client.logout())
-    with pytest.raises(websockets.exceptions.ConnectionClosed):
+    with pytest.raises(ValueError, match='Socket not open'):
         stream_loop.run_until_complete(
                 stream_client.level_one_equity_subs(['AAPL']))
     stream_loop.run_until_complete(stream_client.login())
