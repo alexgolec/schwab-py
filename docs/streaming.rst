@@ -85,16 +85,41 @@ For a clean exit, it's recommended to log out of the stream when you're done.
 
 .. automethod:: schwab.streaming.StreamClient.logout
 
--------------------------
+----------------------
 Closing the Connection
--------------------------
+----------------------
 
-``logout()`` closes the underlying socket when it completes, whether it
-succeeded or not. If you need to release the connection without a server-side
-logout — for instance after a failed login or when shutting down a
-long-running process — use ``close()``. ``StreamClient`` is also an async
-context manager, so ``async with StreamClient(client) as stream:`` closes the
-connection on exit.
+When you're done with the stream, you can close it using ``logout()``. This
+method sends a ``LOGOUT`` frame to the server and closes the socket once the
+logout completes or fails. Future attempts to use stream operations will fail
+with ``ValueError`` until :meth:`login` is called again.
+
+``StreamClient`` is also an async context manager. Note exiting the context
+calls ``close()``, not ``logout()`` — the connection is closed without
+sending a ``LOGOUT`` frame:
+
+.. code-block:: python
+
+  async with StreamClient(client, account_id=1234567890) as stream_client:
+      await stream_client.login()
+
+      stream_client.add_nasdaq_book_handler(print_message)
+      await stream_client.nasdaq_book_subs(['GOOG'])
+
+      while True:
+          await stream_client.handle_message()
+
+  # Connection is closed here.
+
+If you want a clean server-side logout, call ``logout()`` explicitly before
+exiting the block:
+
+.. code-block:: python
+
+  async with StreamClient(client, account_id=1234567890) as stream_client:
+      await stream_client.login()
+      # ... stream operations ...
+      await stream_client.logout()
 
 .. automethod:: schwab.streaming.StreamClient.close
 
