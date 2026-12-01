@@ -1016,3 +1016,103 @@ def test_admin_qos_dead(live_client, stream_client, stream_loop):
     content = exc_info.value.response['response'][0]['content']
     assert content['code'] == 21
     _relogin(stream_loop, stream_client)
+
+
+################################################################################
+# Repeat operations (retry safety)
+#
+# Response-timeout recovery means operations can be retried after
+# ResponseTimeoutError, so the repeat semantics matter. Probed live:
+# every repeat operation is accepted with code 0 — no error paths.
+# SUBS has REPLACE semantics on the key set, and replaying services
+# re-deliver their replay buffer on each repeat.
+
+
+def test_repeat_operations_accepted(live_client, stream_client,
+                                    stream_loop):
+    '''Repeating any operation is accepted silently: duplicate SUBS,
+    duplicate UNSUBS, UNSUBS on a never-subscribed service, and
+    duplicate ADD all complete without error. Retry at the protocol
+    level is unconditionally safe.'''
+    async def _run():
+        await stream_client.level_one_equity_subs(['TSLA'])
+        await stream_client.level_one_equity_subs(['TSLA'])
+        await stream_client.level_one_equity_unsubs(['TSLA'])
+        await stream_client.level_one_equity_unsubs(['TSLA'])
+        await stream_client.chart_equity_subs(['TSLA'])
+        await stream_client.chart_equity_add(['TSLA'])
+        await stream_client.chart_equity_add(['TSLA'])
+        await stream_client.chart_equity_unsubs(['TSLA'])
+    stream_loop.run_until_complete(_run())
+
+
+def test_unsubs_never_subscribed_accepted(live_client, stream_client,
+                                          stream_loop):
+    '''UNSUBS on a service with no active subscription is a silent
+    no-op rather than an error — timed-out UNSUBS operations can be
+    retried regardless of whether the first attempt took effect.'''
+    stream_loop.run_until_complete(
+            stream_client.level_one_futures_options_unsubs(['/ES']))
+
+
+def _news_items(captured):
+    return [item for msg in captured for item in msg['content']]
+
+
+def test_repeat_subs_replays_again(live_client, stream_client,
+                                   stream_loop):
+    '''Repeating a NEWS_HEADLINE SUBS re-delivers the replay buffer:
+    the same HEADLINE_IDs arrive again. Retries of replaying services
+    are safe but duplicating — consumers must dedup on HEADLINE_ID.'''
+    captured, handler = _capture()
+    stream_client.add_news_headline_handler(handler)
+    try:
+        stream_loop.run_until_complete(
+                stream_client.news_headline_subs(['AAPL', 'MSFT']))
+        stream_loop.run_until_complete(
+                _collect_silence(stream_client, 5))
+        first_ids = {item['HEADLINE_ID'] for item in _news_items(captured)}
+        assert first_ids, 'no initial replay captured'
+        captured.clear()
+
+        stream_loop.run_until_complete(
+                stream_client.news_headline_subs(['AAPL', 'MSFT']))
+        stream_loop.run_until_complete(
+                _collect_silence(stream_client, 5))
+        second_ids = {item['HEADLINE_ID'] for item in _news_items(captured)}
+        assert first_ids & second_ids, \
+                'no shared HEADLINE_IDs: repeat SUBS did not re-replay'
+    finally:
+        stream_loop.run_until_complete(
+                stream_client.news_headline_unsubs(['AAPL', 'MSFT']))
+
+
+def test_subs_replaces_key_set(live_client, stream_client,
+                               stream_loop):
+    '''A repeat SUBS with a different key set REPLACES the active
+    keys rather than unioning them: after SUBS [AAPL, MSFT] then
+    SUBS [MSFT, GOOG], the re-replay contains no AAPL-keyed items.
+    A retried SUBS therefore converges the subscription to exactly
+    the intended key set.'''
+    captured, handler = _capture()
+    stream_client.add_news_headline_handler(handler)
+    try:
+        stream_loop.run_until_complete(
+                stream_client.news_headline_subs(['AAPL', 'MSFT']))
+        stream_loop.run_until_complete(
+                _collect_silence(stream_client, 4))
+        captured.clear()
+
+        stream_loop.run_until_complete(
+                stream_client.news_headline_subs(['MSFT', 'GOOG']))
+        stream_loop.run_until_complete(
+                _collect_silence(stream_client, 8))
+        keys = [item['key'] for item in _news_items(captured)]
+        assert keys, 'no replay after second SUBS — cannot verify'
+        assert 'AAPL' not in keys, \
+                'AAPL items arrived after replacement: union semantics'
+        assert 'MSFT' in keys or 'GOOG' in keys
+    finally:
+        stream_loop.run_until_complete(
+                stream_client.news_headline_unsubs(
+                        ['AAPL', 'MSFT', 'GOOG']))
