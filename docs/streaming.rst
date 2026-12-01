@@ -86,6 +86,39 @@ For a clean exit, it's recommended to log out of the stream when you're done.
 .. automethod:: schwab.streaming.StreamClient.logout
 
 
+------------------
+Response Timeouts
+------------------
+
+Every stream operation — login, logout, and all subscriptions — waits for the
+server to answer its request. A server that accepts a request but never
+answers it leaves that operation waiting forever, and because operations are
+serialized internally, the entire client is blocked: no further operations,
+including message handling, can proceed.
+
+You can bound this wait by passing ``response_timeout`` (in seconds) when
+constructing the client:
+
+.. code-block:: python
+
+  stream_client = StreamClient(client, account_id=1234567890,
+                               response_timeout=30)
+
+When the wait exceeds the timeout, the operation raises
+``ResponseTimeoutError``. This is deliberately distinct from the
+``websockets`` exceptions that signal connection failure: the connection may
+still be healthy, and the server may yet answer the abandoned request late.
+Such late answers are detected and dropped rather than failing unrelated
+operations. Whether to retry the operation or reconnect is left to you — the
+exception carries the original ``request_id``, ``service``, and ``command``
+to inform that decision.
+
+The default is ``None``, meaning no timeout: requests wait forever, as they
+always have.
+
+.. autoclass:: schwab.streaming.ResponseTimeoutError
+
+
 ----------------------
 Subscribing to Streams
 ----------------------
