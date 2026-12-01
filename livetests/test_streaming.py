@@ -1028,22 +1028,85 @@ def test_admin_qos_dead(live_client, stream_client, stream_loop):
 # re-deliver their replay buffer on each repeat.
 
 
+# Services keyed with static symbols. Option-dependent services
+# (LEVELONE_OPTIONS, OPTIONS_BOOK) need a live-derived symbol and are
+# covered separately; NEWS_HEADLINE has no ADD and its repeat behavior
+# is enshrined in the replay tests below.
+_REPEAT_SERVICES = [
+    ('chart_equity', ['TSLA']),
+    ('chart_futures', ['/ES']),
+    ('level_one_equity', ['TSLA']),
+    ('level_one_futures', ['/ES']),
+    ('level_one_forex', ['EUR/USD']),
+    ('level_one_futures_options', ['./ESZ6 C7000']),
+    ('nasdaq_book', ['AAPL']),
+    ('nyse_book', ['IBM']),
+    ('screener_equity', ['$COMPX_VOLUME_0']),
+    ('screener_option', ['OPTION_CALL_VOLUME_0']),
+]
+
+
+@pytest.mark.parametrize('base,keys', _REPEAT_SERVICES,
+                         ids=[s for s, _ in _REPEAT_SERVICES])
 def test_repeat_operations_accepted(live_client, stream_client,
-                                    stream_loop):
-    '''Repeating any operation is accepted silently: duplicate SUBS,
-    duplicate UNSUBS, UNSUBS on a never-subscribed service, and
-    duplicate ADD all complete without error. Retry at the protocol
-    level is unconditionally safe.'''
+                                    stream_loop, base, keys):
+    '''For every stream service, repeating any operation is accepted
+    silently: duplicate SUBS, duplicate ADD, and duplicate UNSUBS all
+    complete without error. Retry at the protocol level is
+    unconditionally safe.'''
+    subs = getattr(stream_client, f'{base}_subs')
+    unsubs = getattr(stream_client, f'{base}_unsubs')
+    add = getattr(stream_client, f'{base}_add')
     async def _run():
-        await stream_client.level_one_equity_subs(['TSLA'])
-        await stream_client.level_one_equity_subs(['TSLA'])
-        await stream_client.level_one_equity_unsubs(['TSLA'])
-        await stream_client.level_one_equity_unsubs(['TSLA'])
-        await stream_client.chart_equity_subs(['TSLA'])
-        await stream_client.chart_equity_add(['TSLA'])
-        await stream_client.chart_equity_add(['TSLA'])
-        await stream_client.chart_equity_unsubs(['TSLA'])
+        try:
+            await subs(keys)
+            await subs(keys)
+            await add(keys)
+            await add(keys)
+        finally:
+            await unsubs(keys)
+            await unsubs(keys)
     stream_loop.run_until_complete(_run())
+
+
+def test_repeat_operations_accepted_option_services(
+        live_client, stream_client, stream_loop, option_symbol):
+    '''The option-keyed services (LEVELONE_OPTIONS, OPTIONS_BOOK)
+    show the same repeat acceptance as the statically-keyed ones.'''
+    keys = [option_symbol]
+    async def _run():
+        for base in ('level_one_option', 'options_book'):
+            subs = getattr(stream_client, f'{base}_subs')
+            unsubs = getattr(stream_client, f'{base}_unsubs')
+            add = getattr(stream_client, f'{base}_add')
+            try:
+                await subs(keys)
+                await subs(keys)
+                await add(keys)
+                await add(keys)
+            finally:
+                await unsubs(keys)
+                await unsubs(keys)
+    stream_loop.run_until_complete(_run())
+
+
+def test_repeat_account_activity_partially_safe(
+        live_client, stream_client, stream_loop):
+    '''ACCT_ACTIVITY is the exception to unconditional retry safety:
+    duplicate SUBS is accepted, but UNSUBS is not idempotent — a
+    second UNSUBS (or one with no active subscription) is rejected
+    with code 24 'UNSUBS command failed'. A retried ACCT_ACTIVITY
+    UNSUBS must treat code 24 as already-unsubscribed.'''
+    async def _run():
+        await stream_client.account_activity_sub()
+        await stream_client.account_activity_sub()
+        await stream_client.account_activity_unsubs()
+        with pytest.raises(UnexpectedResponseCode) as exc_info:
+            await stream_client.account_activity_unsubs()
+        resp = exc_info.value.response
+        assert resp['response'][0]['content']['code'] == 24
+    stream_loop.run_until_complete(_run())
+
 
 
 def test_unsubs_never_subscribed_accepted(live_client, stream_client,
@@ -1085,6 +1148,45 @@ def test_repeat_subs_replays_again(live_client, stream_client,
     finally:
         stream_loop.run_until_complete(
                 stream_client.news_headline_unsubs(['AAPL', 'MSFT']))
+
+
+def test_subs_replaces_key_set_level_one_futures(
+        live_client, stream_client, stream_loop):
+    '''REPLACE semantics on a non-replay service: after LEVELONE_FUTURES
+    SUBS [/ES] then SUBS [/NQ], /ES items stop arriving (within a
+    grace period for in-flight messages) while /NQ items flow.
+    Uses futures for their nearly 24-hour session — equity tests
+    race the closing bell.'''
+    _skip_if_closed(live_client, _Market.FUTURE, 'future')
+    captured, handler = _capture()
+    stream_client.add_level_one_futures_handler(handler)
+    try:
+        stream_loop.run_until_complete(
+                stream_client.level_one_futures_subs(['/ES']))
+        msg = stream_loop.run_until_complete(
+                _drive(stream_client, captured))
+        assert msg is not None, 'no /ES data within timeout'
+        assert _item(msg)['key'] == '/ES'
+
+        stream_loop.run_until_complete(
+                stream_client.level_one_futures_subs(['/NQ']))
+        # In-flight /ES messages dispatched before the server
+        # processed the replacement may still arrive; grant a grace
+        # window before requiring silence.
+        stream_loop.run_until_complete(
+                _collect_silence(stream_client, 2))
+        captured.clear()
+        stream_loop.run_until_complete(
+                _collect_silence(stream_client, 5))
+        keys = [item['key'] for msg in captured
+                for item in msg['content']]
+        assert '/NQ' in keys, 'no /NQ data after re-subscribe'
+        assert '/ES' not in keys, \
+                '/ES items after grace period: union semantics'
+    finally:
+        stream_loop.run_until_complete(
+                stream_client.level_one_futures_unsubs(['/ES', '/NQ']))
+
 
 
 def test_subs_replaces_key_set(live_client, stream_client,
