@@ -72,6 +72,22 @@ class UnexpectedResponseCode(Exception):
         self.response = response
 
 
+class ResponseTimeoutError(TimeoutError):
+    '''The streaming server did not answer a request within the configured
+    response timeout. Distinct from the ``websockets`` exceptions that signal
+    connection failure: the connection may still be healthy, and the server
+    may answer the abandoned request late. Callers can retry the operation
+    or reconnect.
+
+    Raised only when ``response_timeout`` is set on
+    :class:`StreamClient`.'''
+    def __init__(self, request_id, service, command, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.request_id = request_id
+        self.service = service
+        self.command = command
+
+
 class UnparsableMessage(Exception):
     def __init__(self, raw_msg, json_parse_exception, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -101,11 +117,17 @@ class _Handler:
 class StreamClient(EnumEnforcer):
 
     def __init__(self, client, *, account_id=None,
-                 enforce_enums=True, ssl_context=None):
+                 enforce_enums=True, ssl_context=None,
+                 response_timeout=None):
         super().__init__(enforce_enums)
 
         self._ssl_context = ssl_context
         self._client = client
+
+        # Maximum time in seconds to wait for the server to answer a
+        # request before raising ResponseTimeoutError. None means wait
+        # forever.
+        self._response_timeout = response_timeout
 
         # Set by the login() function
         self._account = None
@@ -240,44 +262,64 @@ class StreamClient(EnumEnforcer):
                 self.this_client._overflow_items.extendleft(deferred_messages)
 
         with WriteDeferredMessages(self):
-            while True:
-                resp = await self._receive()
+            try:
+                async with asyncio.timeout(self._response_timeout):
+                    while True:
+                        resp = await self._receive()
 
-                if 'response' not in resp:
-                    deferred_messages.append(resp)
-                    continue
+                        if 'response' not in resp:
+                            deferred_messages.append(resp)
+                            continue
 
-                # Validate request ID
-                resp_request_id = int(resp['response'][0]['requestid'])
-                if resp_request_id != request_id:
-                    raise UnexpectedResponse(
-                        resp, 'unexpected requestid: {}'.format(
-                            resp_request_id))
+                        resp_request_id = int(
+                                resp['response'][0]['requestid'])
+                        if resp_request_id < request_id:
+                            # A late answer to an abandoned (timed-out)
+                            # request. Nobody is waiting for it anymore,
+                            # so drop it rather than fail this operation.
+                            self.logger.warning(
+                                'Dropping stale response to request %s '
+                                'while awaiting %s',
+                                resp_request_id, request_id)
+                            continue
 
-                # Validate service
-                resp_service = resp['response'][0]['service']
-                if resp_service != service:
-                    raise UnexpectedResponse(
-                        resp, 'unexpected service: {}'.format(
-                            resp_service))
+                        # Validate request ID
+                        if resp_request_id != request_id:
+                            raise UnexpectedResponse(
+                                resp, 'unexpected requestid: {}'.format(
+                                    resp_request_id))
 
-                # Validate command
-                resp_command = resp['response'][0]['command']
-                if resp_command != command:
-                    raise UnexpectedResponse(
-                        resp, 'unexpected command: {}'.format(
-                            resp_command))
+                        # Validate service
+                        resp_service = resp['response'][0]['service']
+                        if resp_service != service:
+                            raise UnexpectedResponse(
+                                resp, 'unexpected service: {}'.format(
+                                    resp_service))
 
-                # Validate response code
-                resp_code = resp['response'][0]['content']['code']
-                if resp_code != 0:
-                    raise UnexpectedResponseCode(
-                        resp,
-                        'unexpected response code: {}, msg is \'{}\''.format(
-                            resp_code,
-                            resp['response'][0]['content']['msg']))
+                        # Validate command
+                        resp_command = resp['response'][0]['command']
+                        if resp_command != command:
+                            raise UnexpectedResponse(
+                                resp, 'unexpected command: {}'.format(
+                                    resp_command))
 
-                break
+                        # Validate response code
+                        resp_code = resp['response'][0]['content']['code']
+                        if resp_code != 0:
+                            raise UnexpectedResponseCode(
+                                resp,
+                                'unexpected response code: {}, '
+                                'msg is \'{}\''.format(
+                                    resp_code,
+                                    resp['response'][0]['content']['msg']))
+
+                        break
+            except TimeoutError as e:
+                raise ResponseTimeoutError(
+                    request_id, service, command,
+                    'timed out awaiting response to {} {} request '
+                    '(requestid {})'.format(service, command, request_id)
+                    ) from e
 
     async def _service_op(self, symbols, service, command, field_type=None,
                           *, fields=None):
@@ -306,10 +348,16 @@ class StreamClient(EnumEnforcer):
 
         # response
         if 'response' in msg:
-            raise UnexpectedResponse(msg,
-                                     'unexpected response code during message handling: {}, msg is \'{}\''.format(
-                                         msg['response'][0]['content']['code'],
-                                         msg['response'][0]['content']['msg']))
+            # A response surfacing during message handling is orphaned by
+            # definition: either a late answer to an abandoned (timed-out)
+            # request, or server misbehavior. Either way there is no
+            # consumer for it, so drop it rather than kill the message loop.
+            self.logger.warning(
+                    'Dropping unexpected response during message handling: '
+                    'code {}, msg is \'{}\''.format(
+                        msg['response'][0]['content']['code'],
+                        msg['response'][0]['content']['msg']))
+            return
 
         # data
         if 'data' in msg:
