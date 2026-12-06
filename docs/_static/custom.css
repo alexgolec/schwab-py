@@ -1,0 +1,21 @@
+/* The RTD theme wraps tables in a .wy-table-responsive container whose
+   cells are white-space: nowrap, so prose tables overflow instead of
+   wrapping. Tables tagged with the wrap-cells class opt out. */
+.wy-table-responsive table.wrap-cells td,
+.wy-table-responsive table.wrap-cells th {
+    white-space: normal;
+}
+
+/* The theme crushes table-cell paragraphs to line-height 1rem on a
+   .9rem font (ratio ~1.1, versus 1.5 for body text). Restore humane
+   line spacing in wrapping prose tables. */
+html.writer-html5 .rst-content table.wrap-cells td > p,
+html.writer-html5 .rst-content table.wrap-cells th > p {
+    line-height: 1.5;
+}
+
+/* Middle-aligned cells float oddly in tall prose rows. */
+.rst-content table.wrap-cells td,
+.rst-content table.wrap-cells th {
+    vertical-align: top;
+}

@@ -32,7 +32,9 @@ run this outside regular trading hours you may not see anything):
           app_secret='YOUR_APP_SECRET',
           callback_url='https://127.0.0.1',
           token_path='/path/to/token.json')
-  stream_client = StreamClient(client, account_id=1234567890)
+  stream_client = StreamClient(client,
+                               account_id=1234567890,
+                               response_timeout=30)
 
   async def read_stream():
       await stream_client.login()
@@ -57,6 +59,48 @@ Use Overview
 
 The example above demonstrates the end-to-end workflow for using ``schwab.stream``. 
 There's more in there than meets the eye, so let's dive into the details.
+
+
+-------------------------
+Stream Operation Timeouts
+-------------------------
+
+Each of the operations supported by the library waits for a response from the
+server. You can control how long to wait by setting the ``response_timeout``
+parameter in the ``StreamClient`` constructor. When the server fails to respond
+within this period of time, the operation that sent the request raises
+``ResponseTimeoutError``. You may then continue to use the stream. Note,
+however, that the operation which timed out cannot be assumed to have taken
+effect on the server. The following table describes the currently-observed behavior for each method we support:
+
+.. list-table::
+   :header-rows: 1
+   :class: wrap-cells
+
+   * - Method
+     - Observed behavior on retry
+   * - ``login()``
+     - Safe. A second login succeeds silently and re-establishes the
+       connection entirely.
+   * - ``*_subs`` for all services except ``ACCT_ACTIVITY``
+     - Safe. Duplicates are silently accepted. Note that a repeated
+       subscribe *replaces* the active key set rather than adding to it.
+       Note that the news and chart services re-deliver their snapshots
+       on retry: a repeated subscribe re-sends the recent-headlines
+       buffer (``NEWS_HEADLINE``) or the most recent candle
+       (``CHART_EQUITY``, ``CHART_FUTURES``), so consumers must
+       deduplicate.
+   * - ``*_add`` and ``*_unsubs`` for all services except
+       ``ACCT_ACTIVITY``
+     - Safe. Duplicates are silently accepted, including unsubscribe
+       of keys with no active subscription.
+   * - ``account_activity_sub()``
+     - Safe. Duplicates are silently accepted.
+   * - ``account_activity_unsubs()``
+     - **Not idempotent.** A repeat unsubscribe — or one with no
+       active subscription — is rejected with code 24 ``UNSUBS
+       command failed``. Treat this code as already-unsubscribed
+       when retrying.
 
 
 ----------
@@ -84,39 +128,6 @@ Logging Out
 For a clean exit, it's recommended to log out of the stream when you're done.
 
 .. automethod:: schwab.streaming.StreamClient.logout
-
-
-------------------
-Response Timeouts
-------------------
-
-Every stream operation — login, logout, and all subscriptions — waits for the
-server to answer its request. A server that accepts a request but never
-answers it leaves that operation waiting forever, and because operations are
-serialized internally, the entire client is blocked: no further operations,
-including message handling, can proceed.
-
-You can bound this wait by passing ``response_timeout`` (in seconds) when
-constructing the client:
-
-.. code-block:: python
-
-  stream_client = StreamClient(client, account_id=1234567890,
-                               response_timeout=30)
-
-When the wait exceeds the timeout, the operation raises
-``ResponseTimeoutError``. This is deliberately distinct from the
-``websockets`` exceptions that signal connection failure: the connection may
-still be healthy, and the server may yet answer the abandoned request late.
-Such late answers are detected and dropped rather than failing unrelated
-operations. Whether to retry the operation or reconnect is left to you — the
-exception carries the original ``request_id``, ``service``, and ``command``
-to inform that decision.
-
-The default is ``None``, meaning no timeout: requests wait forever, as they
-always have.
-
-.. autoclass:: schwab.streaming.ResponseTimeoutError
 
 
 ----------------------
