@@ -64,11 +64,3 @@ Documentation is built using `Sphinx <https://www.sphinx-doc.org/en/master/>`__:
 .. code-block:: shell
 
   uv run --group docs sphinx-build docs/ docs-build
-
-Copy-pastable Python examples do not live in the documentation source. They
-are real executable files under ``docs/samples/``, included in the text with
-``.. literalinclude::`` and executed against the live API by
-``livetests/test_docs_samples.py``. New examples must follow the same pattern:
-write the sample file, include it with ``literalinclude``, and add it to the
-test's sample list. Examples that must not hit the live API (for instance
-order placement) use ``preview_order``.
