@@ -1,3 +1,4 @@
+import asyncio
 import schwab
 import urllib.parse
 import json
@@ -399,6 +400,107 @@ class StreamClientTest(IsolatedAsyncioTestCase):
 
         with self.assertRaises(schwab.streaming.UnexpectedResponseCode):
             await self.client.logout()
+
+
+    ##########################################################################
+    # RESPONSE TIMEOUT
+
+    def hang_recv(self, socket):
+        '''Make the socket never answer: recv sleeps effectively forever.'''
+        async def fake_recv():
+            await asyncio.sleep(30)
+        socket.recv = fake_recv
+
+    @no_duplicates
+    @patch('schwab.streaming.ws_client.connect', new_callable=AsyncMock)
+    async def test_response_timeout_fires(self, ws_connect):
+        self.client = StreamClient(
+                self.http_client, response_timeout=0.1)
+        await self.login_and_get_socket(ws_connect)
+
+        socket = self.client._socket
+        self.hang_recv(socket)
+
+        with self.assertRaises(schwab.streaming.ResponseTimeoutError):
+            await self.client.chart_equity_subs(['GOOG'])
+
+    @no_duplicates
+    @patch('schwab.streaming.ws_client.connect', new_callable=AsyncMock)
+    async def test_response_timeout_exception_attributes(self, ws_connect):
+        self.client = StreamClient(
+                self.http_client, response_timeout=0.1)
+        await self.login_and_get_socket(ws_connect)
+
+        socket = self.client._socket
+        self.hang_recv(socket)
+
+        with self.assertRaises(
+                schwab.streaming.ResponseTimeoutError) as ctx:
+            await self.client.chart_equity_subs(['GOOG'])
+        exc = ctx.exception
+        self.assertEqual(exc.service, 'CHART_EQUITY')
+        self.assertEqual(exc.command, 'SUBS')
+        self.assertEqual(exc.request_id, 1)
+
+        # It is a TimeoutError, so generic timeout handlers catch it
+        self.assertIsInstance(exc, TimeoutError)
+
+    @no_duplicates
+    @patch('schwab.streaming.ws_client.connect', new_callable=AsyncMock)
+    async def test_lock_released_after_timeout(self, ws_connect):
+        '''The defining regression test for the wedge: after a request
+        times out, the lock is released and subsequent operations
+        proceed normally.'''
+        self.client = StreamClient(
+                self.http_client, response_timeout=0.1)
+        socket = await self.login_and_get_socket(ws_connect)
+
+        # First operation: server never answers
+        self.hang_recv(socket)
+        with self.assertRaises(schwab.streaming.ResponseTimeoutError):
+            await self.client.chart_equity_subs(['GOOG'])
+
+        # Second operation: server answers — must succeed, proving the
+        # lock is not wedged
+        socket = self.client._socket
+        async def recv():
+            return json.dumps(self.success_response(
+                2, 'CHART_EQUITY', 'SUBS'))
+        socket.recv = recv
+        await self.client.chart_equity_subs(['AAPL'])
+
+    @no_duplicates
+    @patch('schwab.streaming.ws_client.connect', new_callable=AsyncMock)
+    async def test_stale_response_dropped(self, ws_connect):
+        '''A late answer to a timed-out request carries a lower requestid
+        than the current operation. It is dropped rather than failing
+        the current operation with UnexpectedResponse.'''
+        self.client = StreamClient(
+                self.http_client, response_timeout=0.1)
+        socket = await self.login_and_get_socket(ws_connect)
+
+        # Request 1 times out unanswered
+        self.hang_recv(socket)
+        with self.assertRaises(schwab.streaming.ResponseTimeoutError):
+            await self.client.chart_equity_subs(['GOOG'])
+
+        # Request 2: first the late answer to request 1 arrives, then
+        # the real answer to request 2
+        responses = iter([
+            json.dumps(self.success_response(1, 'CHART_EQUITY', 'SUBS')),
+            json.dumps(self.success_response(2, 'CHART_EQUITY', 'SUBS'))])
+        async def recv():
+            return next(responses)
+        socket.recv = recv
+
+        # Succeeds despite the stale response arriving mid-wait
+        await self.client.chart_equity_subs(['AAPL'])
+
+    @no_duplicates
+    @patch('schwab.streaming.ws_client.connect', new_callable=AsyncMock)
+    async def test_no_timeout_by_default(self, ws_connect):
+        '''Default construction preserves the wait-forever behavior.'''
+        self.assertIsNone(self.client._response_timeout)
 
 
     ##########################################################################
@@ -5806,6 +5908,10 @@ class StreamClientTest(IsolatedAsyncioTestCase):
     @no_duplicates
     @patch('schwab.streaming.ws_client.connect', new_callable=AsyncMock)
     async def test_handle_message_unexpected_response(self, ws_connect):
+        '''A response frame surfacing during message handling is orphaned —
+        either a late answer to an abandoned request or server misbehavior.
+        It is dropped with a warning rather than raised, so the message
+        loop survives.'''
         socket = await self.login_and_get_socket(ws_connect)
 
         socket.recv.side_effect = [
@@ -5814,8 +5920,8 @@ class StreamClientTest(IsolatedAsyncioTestCase):
 
         await self.client.chart_equity_subs(['GOOG,MSFT'])
 
-        with self.assertRaises(schwab.streaming.UnexpectedResponse):
-            await self.client.handle_message()
+        # Does not raise: the stray response is dropped
+        await self.client.handle_message()
 
     @no_duplicates
     @patch('schwab.streaming.ws_client.connect', new_callable=AsyncMock)
