@@ -1150,6 +1150,37 @@ def test_repeat_subs_replays_again(live_client, stream_client,
                 stream_client.news_headline_unsubs(['AAPL', 'MSFT']))
 
 
+def test_repeat_chart_subs_replays(live_client, stream_client,
+                                   stream_loop):
+    '''Repeating a CHART_EQUITY SUBS re-delivers the most recent
+    candle: the same (key, seq) arrives again even when the market
+    is closed. Retries of candle-streaming services are safe but
+    duplicating — consumers must dedup on seq.'''
+    captured, handler = _capture()
+    stream_client.add_chart_equity_handler(handler)
+    try:
+        stream_loop.run_until_complete(
+                stream_client.chart_equity_subs(['AAPL']))
+        stream_loop.run_until_complete(
+                _collect_silence(stream_client, 4))
+        first = {(item['key'], item['seq'])
+                 for item in _news_items(captured)}
+        assert first, 'no initial candle captured'
+        captured.clear()
+
+        stream_loop.run_until_complete(
+                stream_client.chart_equity_subs(['AAPL']))
+        stream_loop.run_until_complete(
+                _collect_silence(stream_client, 4))
+        second = {(item['key'], item['seq'])
+                  for item in _news_items(captured)}
+        assert first & second, \
+                'no shared (key, seq): repeat SUBS did not re-replay'
+    finally:
+        stream_loop.run_until_complete(
+                stream_client.chart_equity_unsubs(['AAPL']))
+
+
 def test_subs_replaces_key_set_level_one_futures(
         live_client, stream_client, stream_loop):
     '''REPLACE semantics on a non-replay service: after LEVELONE_FUTURES
