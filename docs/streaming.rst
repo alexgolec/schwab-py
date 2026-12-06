@@ -16,42 +16,8 @@ data for major equities, options, and futures exchanges.
 Here's an example of how you can receive book snapshots of ``GOOG`` (note if you 
 run this outside regular trading hours you may not see anything):
 
-.. code-block:: python
-
-  from schwab.auth import easy_client
-  from schwab.client import Client
-  from schwab.streaming import StreamClient
-
-  import asyncio
-  import json
-
-  # Assumes you've already created a token. See the authentication page for more
-  # information.
-  client = easy_client(
-          api_key='YOUR_API_KEY',
-          app_secret='YOUR_APP_SECRET',
-          callback_url='https://127.0.0.1',
-          token_path='/path/to/token.json')
-  stream_client = StreamClient(client,
-                               account_id=1234567890,
-                               response_timeout=30)
-
-  async def read_stream():
-      await stream_client.login()
- 
-      def print_message(message):
-        print(json.dumps(message, indent=4))
-
-      # Always add handlers before subscribing because many streams start sending 
-      # data immediately after success, and messages with no handlers are dropped.
-      stream_client.add_nasdaq_book_handler(print_message)
-      await stream_client.nasdaq_book_subs(['GOOG'])
-
-      while True:
-          await stream_client.handle_message()
-
-  asyncio.run(read_stream())
-
+.. literalinclude:: samples/streaming_book.py
+   :language: python
 
 ++++++++++++
 Use Overview

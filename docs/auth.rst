@@ -38,21 +38,8 @@ Here's how you can use it. If for some reason this doesn't work, please report
 your issues in the `Discord server <https://discord.gg/BEr6y6Xqyv>`__. See 
 :func:`~schwab.auth.easy_client` for details:
 
-.. code-block:: python
-
-  from schwab.auth import easy_client
-
-  # Follow the instructions on the screen to authenticate your client.
-  c = easy_client(
-          api_key='APIKEY',
-          app_secret='APP_SECRET',
-          callback_url='https://127.0.0.1',
-          token_path='/tmp/token.json')
-
-  resp = c.get_price_history_every_day('AAPL')
-  assert resp.status_code == httpx2.codes.OK
-  history = resp.json()
-
+.. literalinclude:: samples/sync_quickstart.py
+   :language: python
 
 .. _login_flow:
 
