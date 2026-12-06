@@ -37,22 +37,14 @@ are:
 Secondly, they serve as starting points for building more complex order types. 
 All templates return a pre-populated ``OrderBuilder`` object, meaning complex 
 functionality can be specified by modifying the returned object. For example, 
-here is how you would place an order to buy ``GOOG`` for no more than $1250 at 
-any time in the next six months:
+assuming an authenticated client ``c`` and an account hash (see
+:ref:`account_hashes`), here is how you would validate an order to buy ``GOOG``
+for no more than $1250 at any time in the next six months:
 
-.. code-block:: python
-
-  from schwab.orders.equities import equity_buy_limit
-  from schwab.orders.common import Duration, Session
-
-  client = ... # See "Authentication and Client Creation"
-
-  client.place_order(
-      1000,  # account_id
-      equity_buy_limit('GOOG', 1, 1250.0)
-          .set_duration(Duration.GOOD_TILL_CANCEL)
-          .set_session(Session.SEAMLESS)
-          .build())
+.. literalinclude:: samples/order_template_customize.py
+   :language: python
+   :start-after: docs-sample-start
+   :end-before: docs-sample-end
 
 You can find a full reference for all supported fields in :ref:`order_builder`.
 
@@ -125,12 +117,10 @@ can also be built using the ``OptionSymbol`` helper, which provides utilities
 for creating options symbols. Note it only emits syntactically correct symbols 
 and does not validate whether the symbol actually represents a traded option:
 
-.. code-block:: python
-
-  from schwab.orders.options import OptionSymbol
-
-  symbol = OptionSymbol(
-      'TSLA', datetime.date(year=2020, month=11, day=20), 'P', '1360').build()
+.. literalinclude:: samples/option_symbol.py
+   :language: python
+   :start-after: docs-sample-start
+   :end-before: docs-sample-end
 
 .. autoclass:: schwab.orders.options.OptionSymbol
    :special-members:

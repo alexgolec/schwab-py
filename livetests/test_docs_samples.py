@@ -20,12 +20,15 @@ _LIVE_SAMPLES = [
     'sync_quickstart.py',
     'asyncio_quickstart.py',
     'account_hash_order.py',
+    'order_template_customize.py',
+    'instruments_lookup.py',
 ]
 
 # Samples that are pure client-side Python. They need no credentials
 # but run here alongside the live ones.
 _OFFLINE_SAMPLES = [
     'order_compose.py',
+    'option_symbol.py',
 ]
 
 

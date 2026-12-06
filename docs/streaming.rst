@@ -204,25 +204,10 @@ to decode properly. ``schwab-api`` makes your life easier by doing this decoding
 for you, replacing numerical labels with strings proposed by the community For 
 instance, the message above would be relabeled as:
 
-.. code-block:: python
-
-  {
-    "service": "CHART_EQUITY",
-    "timestamp": 1715908546054,
-    "command": "SUBS",
-    "content": [{
-          "seq": 0,
-          "key": "MSFT",
-          "SEQUENCE": 779,
-          "OPEN_PRICE": 421.65,
-          "HIGH_PRICE": 421.79,
-          "LOW_PRICE": 421.65,
-          "CLOSE_PRICE": 421.755,
-          "VOLUME": 26.0,
-          "CHART_TIME_MILLIS": 1715903940000,
-          "CHART_DAY": 19859
-      }]
-  }
+.. literalinclude:: samples/instruments_lookup.py
+   :language: python
+   :start-after: docs-sample-start
+   :end-before: docs-sample-end
 
 This documentation describes the various fields and their numerical values. You 
 can find them by investigating the various enum classes ending in ``***Fields``.
