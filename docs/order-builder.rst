@@ -158,20 +158,8 @@ what's going on here. Fortunately for you, you don't have to; ``schwab-py`` cuts
 down on this complexity by providing templates and helpers to make building 
 orders easy:
 
-.. code-block:: python
-
-  from schwab.orders.common import OrderType
-  from schwab.orders.generic import OrderBuilder
-
-  one_triggers_other(
-      equity_buy_limit('GOOG', 1, 1310),
-      one_cancels_other(
-          equity_sell_limit('GOOG', 1, 1400),
-          equity_sell_limit('GOOG', 1, 1240)
-              .set_order_type(OrderType.STOP_LIMIT)
-              .clear_price()
-              .set_stop_price(1250)
-      ))
+.. literalinclude:: samples/order_compose.py
+   :language: python
 
 You can find the full listing of order templates and utility functions 
 :ref:`here <order_templates>`.

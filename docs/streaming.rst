@@ -16,42 +16,8 @@ data for major equities, options, and futures exchanges.
 Here's an example of how you can receive book snapshots of ``GOOG`` (note if you 
 run this outside regular trading hours you may not see anything):
 
-.. code-block:: python
-
-  from schwab.auth import easy_client
-  from schwab.client import Client
-  from schwab.streaming import StreamClient
-
-  import asyncio
-  import json
-
-  # Assumes you've already created a token. See the authentication page for more
-  # information.
-  client = easy_client(
-          api_key='YOUR_API_KEY',
-          app_secret='YOUR_APP_SECRET',
-          callback_url='https://127.0.0.1',
-          token_path='/path/to/token.json')
-  stream_client = StreamClient(client,
-                               account_id=1234567890,
-                               response_timeout=30)
-
-  async def read_stream():
-      await stream_client.login()
- 
-      def print_message(message):
-        print(json.dumps(message, indent=4))
-
-      # Always add handlers before subscribing because many streams start sending 
-      # data immediately after success, and messages with no handlers are dropped.
-      stream_client.add_nasdaq_book_handler(print_message)
-      await stream_client.nasdaq_book_subs(['GOOG'])
-
-      while True:
-          await stream_client.handle_message()
-
-  asyncio.run(read_stream())
-
+.. literalinclude:: samples/streaming_book.py
+   :language: python
 
 ++++++++++++
 Use Overview
@@ -238,25 +204,10 @@ to decode properly. ``schwab-api`` makes your life easier by doing this decoding
 for you, replacing numerical labels with strings proposed by the community For 
 instance, the message above would be relabeled as:
 
-.. code-block:: python
-
-  {
-    "service": "CHART_EQUITY",
-    "timestamp": 1715908546054,
-    "command": "SUBS",
-    "content": [{
-          "seq": 0,
-          "key": "MSFT",
-          "SEQUENCE": 779,
-          "OPEN_PRICE": 421.65,
-          "HIGH_PRICE": 421.79,
-          "LOW_PRICE": 421.65,
-          "CLOSE_PRICE": 421.755,
-          "VOLUME": 26.0,
-          "CHART_TIME_MILLIS": 1715903940000,
-          "CHART_DAY": 19859
-      }]
-  }
+.. literalinclude:: samples/instruments_lookup.py
+   :language: python
+   :start-after: docs-sample-start
+   :end-before: docs-sample-end
 
 This documentation describes the various fields and their numerical values. You 
 can find them by investigating the various enum classes ending in ``***Fields``.

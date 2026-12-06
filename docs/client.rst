@@ -18,20 +18,8 @@ as possible.
 **Do not attempt to use more than one Client object per token file, as
 this will likely cause issues with the underlying OAuth2 session management**
 
-.. code-block:: python
-
-  from schwab.auth import client_from_manual_flow
-
-  # Follow the instructions on the screen to authenticate your client.
-  c = easy_client(
-          api_key='APIKEY',
-          app_secret='APP_SECRET',
-          callback_url='https://127.0.0.1',
-          token_path='/tmp/token.json')
-
-  resp = c.get_price_history_every_day('AAPL')
-  assert resp.status_code == httpx2.codes.OK
-  history = resp.json()
+.. literalinclude:: samples/sync_quickstart.py
+   :language: python
 
 Note we we create a new client using the ``auth`` package as described in
 :ref:`auth`. Creating a client directly is possible, but not recommended.
@@ -44,24 +32,8 @@ An asynchronous variant is available through a keyword to the client
 constructor. This allows for higher-performance API usage, at the cost
 of slightly increased application complexity.
 
-.. code-block:: python
-
-  from schwab.auth import client_from_manual_flow
-
-  async def main():
-      c = easy_client(
-              api_key='APIKEY',
-              redirect_uri='https://localhost',
-              token_path='/tmp/token.json',
-              asyncio=True)
-
-      resp = await c.get_price_history_every_day('AAPL')
-      assert resp.status_code == httpx2.codes.OK
-      history = resp.json()
-
-  if __name__ == '__main__':
-      import asyncio
-      asyncio.run_until_complete(main())
+.. literalinclude:: samples/asyncio_quickstart.py
+   :language: python
 
 +++++++++++++++++++
 Calling Conventions
@@ -133,45 +105,10 @@ hashes using the ``get_account_numbers`` method :ref:`(link)
 number to the account hash that must be passed when referring to that account in 
 API calls.
 
-Here is an example of how to fetch an account hash and use it to place an order:
+Here is an example of how to fetch an account hash and use it to validate an order with Schwab:
 
-.. code-block:: python
-
-  import atexit
-  import httpx2
-  from selenium import webdriver
-
-  from schwab.auth import easy_client
-  from schwab.orders.equities import equity_buy_market
-
-  def make_webdriver():
-      driver = webdriver.Firefox()
-      atexit.register(lambda: driver.quit())
-      return driver
-
-  c = easy_client(
-          token_path='/path/to/token.json',
-          api_key='api-key',
-          app_secret='app-secret',
-          callback_url='https://callback.com',
-          webdriver_func=make_webdriver)
-
-  resp = c.get_account_numbers()
-  assert resp.status_code == httpx2.codes.OK
-
-  # The response has the following structure. If you have multiple linked
-  # accounts, you'll need to inspect this object to find the hash you want:
-  # [
-  #    {
-  #        "accountNumber": "123456789",
-  #        "hashValue":"123ABCXYZ"
-  #    }
-  #]
-  account_hash = resp.json()[0]['hashValue']
-
-  c.place_order(account_hash, equity_buy_market('AAPL', 1))
-
-
+.. literalinclude:: samples/account_hash_order.py
+   :language: python
 
 ++++++++++++++++++
 Timeout Management
