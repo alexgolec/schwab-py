@@ -184,6 +184,20 @@ and check whether your code relied on buggy library behavior:
   which for users west of UTC was not on the same calendar date as the input
   they had passed.
 
+``Destination`` and destination link names removed
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+The ``schwab.orders.common.Destination`` enum and the
+``OrderBuilder.set_destination_link_name``/``clear_destination_link_name``
+methods are removed. They were inherited from ``tda-api``'s order schema and
+appeared to offer direct routing — the ability to choose the execution venue
+for an order — but they did not: the venue values actually belong to a
+different field in Schwab's schema (``requestedDestination``, which order
+validation rejects for every value as of December 2026), and validation never
+inspected ``destinationLinkName`` at all. Users who were setting it were
+sending an ignored string; simply delete the calls. All orders are routed at
+Schwab's discretion regardless.
+
 AI Disclosure
 -------------
 

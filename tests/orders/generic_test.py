@@ -183,33 +183,6 @@ class OrderBuilderTest(unittest.TestCase):
             self.order_builder.set_quantity(0)
 
     ##########################################################################
-    # RequestedDestination
-
-    @no_duplicates
-    def test_destination_link_name_success(self):
-        self.order_builder.set_destination_link_name(Destination.INET)
-        self.assertFalse(has_diff({
-            'destinationLinkName': 'INET'
-        }, self.order_builder.build()))
-
-        self.order_builder.clear_destination_link_name()
-        self.assertFalse(has_diff({}, self.order_builder.build()))
-
-    @no_duplicates
-    def test_destination_link_name_wrong_type(self):
-        with self.assertRaisesRegex(
-                ValueError, 'schwab.orders.common.Destination.INET'):
-            self.order_builder.set_destination_link_name('INET')
-
-    @no_duplicates
-    def test_destination_link_name_wrong_type_no_check(self):
-        self.order_builder = OrderBuilder(enforce_enums=False)
-        self.order_builder.set_destination_link_name('INET')
-        self.assertFalse(has_diff({
-            'destinationLinkName': 'INET'
-        }, self.order_builder.build()))
-
-    ##########################################################################
     # StopPrice
 
     @no_duplicates

@@ -348,15 +348,17 @@ With all that out of the way, order legs are relatively simple to specify.
 Requested Destination
 +++++++++++++++++++++
 
-By default, Schwab sends trades to whichever exchange provides the best price.  
-This field allows you to request a destination exchange for your trade, although 
-whether your order is actually executed there is up to Schwab.
+**Direct routing is not available through Schwab's API.** Schwab's published
+order schema contains a ``requestedDestination`` field listing execution venues
+(``INET``, ``ECN_ARCA``, ``NYSE``, ``NASDAQ``, ...), but as of December 2026
+order validation rejects it for every value, schema-valid or not. All orders are
+routed at Schwab's discretion.
 
-.. autoclass:: schwab.orders.common::Destination
-  :members:
-  :undoc-members:
-.. automethod:: schwab.orders.generic.OrderBuilder.set_destination_link_name
-.. automethod:: schwab.orders.generic.OrderBuilder.clear_destination_link_name
+Earlier versions of schwab-py exposed a ``Destination`` enum and
+``set_destination_link_name`` builder method that appeared to offer venue
+selection. They did not: the venue values belong to ``requestedDestination``,
+and order validation never inspected ``destinationLinkName`` at all. Both were
+removed in v2; see the :doc:`migration notes <v2>` for details.
 
 
 ++++++++++++++++++++
