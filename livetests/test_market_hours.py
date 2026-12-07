@@ -1,5 +1,6 @@
 import datetime
 
+import conftest
 import pytest
 
 import schwab
@@ -175,3 +176,85 @@ def test_market_hours_invalid_market(live_client):
     enforce_enums; the request never reaches the API.'''
     with pytest.raises(ValueError):
         live_client.get_market_hours(['NOT_A_MARKET'])
+
+
+################################################################################
+# 23/5 overnight session
+
+def test_market_hours_no_overnight_segments(live_client):
+    '''The market-hours schedule has no representation of the 23/5
+    overnight session: equity sessions across the next week only ever
+    carry the classic preMarket 07:00-09:30 / regular 09:30-16:00 /
+    postMarket end 20:00 shape, all Eastern. If this fails, Schwab
+    added overnight segments — re-enshrine the new shape and review
+    every consumer that derives session state from this endpoint.'''
+    import zoneinfo
+    et = zoneinfo.ZoneInfo('America/New_York')
+    today = _today()
+    checked = 0
+    for offset in range(1, 8):
+        products = _hours(live_client, [_Market.EQUITY],
+                          date=today + datetime.timedelta(
+                                  days=offset))['equity']
+        entry = next(iter(products.values()))
+        if not entry['isOpen']:
+            continue
+        checked += 1
+        sessions = entry['sessionHours']
+        for name, spans in sessions.items():
+            assert name in ('preMarket', 'regularMarket', 'postMarket'), \
+                    f'unexpected session segment {name!r}'
+            for span in spans:
+                start = datetime.datetime.fromisoformat(
+                        span['start']).astimezone(et)
+                end = datetime.datetime.fromisoformat(
+                        span['end']).astimezone(et)
+                start_minutes = start.hour * 60 + start.minute
+                end_minutes = end.hour * 60 + end.minute
+                assert start_minutes >= 7 * 60, \
+                        f'{name} starts before 07:00 ET: {start}'
+                assert end_minutes <= 20 * 60, \
+                        f'{name} ends after 20:00 ET: {end}'
+    assert checked > 0, 'no open equity sessions in the next week'
+
+
+def test_market_hours_isopen_true_before_any_segment(live_client):
+    '''isOpen is a session-day calendar flag, not a real-time clock:
+    in the small hours of a session day — before even the premarket
+    segment begins — the equity entry already reads isOpen true with
+    the full EQ-keyed session-day shape. Established by the
+    launch-night observation pair: false at 22:09 Sunday *during
+    live overnight trading* (Sunday has no session), true at 00:14
+    Monday. Skips when today genuinely has no session (weekend or
+    holiday), which the endpoint itself reports.'''
+    import zoneinfo
+    now = datetime.datetime.now(zoneinfo.ZoneInfo('America/New_York'))
+    if not (now.weekday() < 5 and now.hour < 7):
+        pytest.skip('only observable in the small hours of a '
+                    'weekday (midnight-7am ET), before any classic '
+                    'session segment')
+
+    products = _hours(live_client, [_Market.EQUITY])['equity']
+    entry = next(iter(products.values()))
+    if not entry['isOpen'] and 'EQ' not in products:
+        pytest.skip('today has no session (holiday); the endpoint '
+                    'reports it closed')
+    assert entry['isOpen'] is True
+
+
+def test_market_hours_isopen_false_sunday_overnight(live_client):
+    '''The one window in the week where the endpoint's blindness
+    is directly visible: Sunday 9pm-midnight ET, overnight trading is
+    live (carrying Monday's trade date) but the endpoint serves
+    Sunday — a day with no session — and reports isOpen false. This
+    is the observation that proves isOpen carries no real-time
+    content: a clock-aware implementation would read true here.'''
+    import zoneinfo
+    now = datetime.datetime.now(zoneinfo.ZoneInfo('America/New_York'))
+    if not (now.weekday() == 6 and now.hour >= 21):
+        pytest.skip('only observable Sunday 9pm-midnight ET, when '
+                    'overnight trading is live but the endpoint '
+                    'serves sessionless Sunday')
+    products = _hours(live_client, [_Market.EQUITY])['equity']
+    entry = next(iter(products.values()))
+    assert entry['isOpen'] is False

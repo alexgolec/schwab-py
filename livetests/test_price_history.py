@@ -212,3 +212,68 @@ def test_empty_for_ancient_window(live_client):
     data = resp.json()
     assert data['empty'] is True
     assert data['candles'] == []
+
+
+################################################################################
+# 23/5 overnight session
+
+def test_overnight_candles_absent(live_client):
+    '''DOCUMENTING, NOT ENDORSING: overnight-session trades do not
+    appear in minute price history — zero candles inside the window
+    even with need_extended_hours_data=True, even though traditional
+    extended hours (7am-8pm) are fully populated with that flag (the
+    control below). If the overnight count stops being zero, Schwab
+    started aggregating overnight candles — investigate and
+    re-enshrine, including how they interact with trade dates.'''
+    import conftest
+    if not conftest.in_overnight_window():
+        pytest.skip('outside the overnight session window (9pm-4am '
+                    'ET, Sun-Thu nights)')
+
+    session_start_ms = conftest.overnight_session_start_ms()
+    now = datetime.datetime.now(datetime.timezone.utc)
+    start = datetime.datetime.fromtimestamp(
+            session_start_ms / 1000, datetime.timezone.utc)
+    resp = live_client.get_price_history_every_minute(
+            'SPY', start_datetime=start, end_datetime=now,
+            need_extended_hours_data=True)
+    assert resp.status_code == 200
+    overnight = [c for c in resp.json().get('candles', [])
+                 if c['datetime'] >= session_start_ms]
+    assert not overnight, \
+            f'{len(overnight)} minute candles inside the overnight ' \
+            'session — Schwab may have started aggregating them'
+
+
+def test_traditional_extended_hours_candles_present(live_client):
+    '''Control for the overnight-candle enshrinement, valid at any
+    time: traditional extended hours ARE aggregated — the most recent
+    Friday's minute candles with need_extended_hours_data=True span
+    07:00-19:59 ET rather than just the regular session.'''
+    import zoneinfo
+    et = zoneinfo.ZoneInfo('America/New_York')
+    today = datetime.datetime.now(et).date()
+    # Most recent Friday on or before today
+    friday = today - datetime.timedelta(days=(today.weekday() - 4) % 7)
+    if friday == today and datetime.datetime.now(et).hour < 20:
+        friday -= datetime.timedelta(days=7)
+    start = datetime.datetime.combine(
+            friday, datetime.time(0, 0), tzinfo=et)
+    end = start + datetime.timedelta(days=1)
+    resp = live_client.get_price_history_every_minute(
+            'SPY', start_datetime=start, end_datetime=end,
+            need_extended_hours_data=True)
+    assert resp.status_code == 200
+    candles = resp.json().get('candles', [])
+    assert candles, 'no candles at all for the control Friday — ' \
+            'cannot verify extended-hours aggregation'
+    first = datetime.datetime.fromtimestamp(
+            candles[0]['datetime'] / 1000, datetime.timezone.utc
+            ).astimezone(et)
+    last = datetime.datetime.fromtimestamp(
+            candles[-1]['datetime'] / 1000, datetime.timezone.utc
+            ).astimezone(et)
+    assert (first.hour, first.minute) == (7, 0), \
+            f'first candle {first} — extended-hours aggregation changed'
+    assert (last.hour, last.minute) == (19, 59), \
+            f'last candle {last} — extended-hours aggregation changed'

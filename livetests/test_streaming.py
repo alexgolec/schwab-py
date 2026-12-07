@@ -1249,3 +1249,86 @@ def test_subs_replaces_key_set(live_client, stream_client,
         stream_loop.run_until_complete(
                 stream_client.news_headline_unsubs(
                         ['AAPL', 'MSFT', 'GOOG']))
+
+
+################################################################################
+# 23/5 overnight session
+
+def test_overnight_equity_stream_silent(live_client, stream_client,
+                                        stream_loop):
+    '''During the 23/5 overnight session the equity stream carries no
+    overnight content: futures flow freely in the same window (the
+    control proving the pipe is healthy), but no LEVELONE_EQUITIES or
+    CHART_EQUITY item ever arrives bearing a timestamp from inside
+    the overnight session. Enshrines the launch-night observation
+    that overnight equity price discovery is visible only in REST
+    extended quotes. If this fails, Schwab may have started streaming
+    overnight equity data — investigate which fields flow and
+    re-enshrine; see the quotes tests for the REST-side contract.'''
+    if not conftest.in_overnight_window():
+        pytest.skip('outside the overnight session window (9pm-4am '
+                    'ET, Sun-Thu nights); overnight streaming '
+                    'behavior is only observable inside it')
+
+    session_start_ms = conftest.overnight_session_start_ms()
+    equities, equity_handler = _capture()
+    futures, futures_handler = _capture()
+    charts, chart_handler = _capture()
+    stream_client.add_level_one_equity_handler(equity_handler)
+    stream_client.add_level_one_futures_handler(futures_handler)
+    stream_client.add_chart_equity_handler(chart_handler)
+    try:
+        stream_loop.run_until_complete(
+                stream_client.level_one_equity_subs(['SPY']))
+        stream_loop.run_until_complete(
+                stream_client.level_one_futures_subs(['/ES']))
+        stream_loop.run_until_complete(
+                stream_client.chart_equity_subs(['SPY']))
+
+        # Snapshots arrive on subscribe; discard everything captured
+        # during the handshake, then watch a clean window.
+        stream_loop.run_until_complete(
+                _collect_silence(stream_client, 3))
+        equities.clear()
+        futures.clear()
+        charts.clear()
+
+        stream_loop.run_until_complete(
+                _collect_silence(stream_client, 10))
+
+        # Control: the futures pipe is live, with timestamps from
+        # inside the overnight session.
+        fresh_futures = [
+                item for msg in futures for item in msg.get('content', [])
+                if item.get('QUOTE_TIME_MILLIS', 0) >= session_start_ms
+                or item.get('TRADE_TIME_MILLIS', 0) >= session_start_ms]
+        assert fresh_futures, (
+                'no fresh futures data in the window — the streaming '
+                'pipe itself is unhealthy, so equity silence proves '
+                'nothing')
+
+        # The enshrinement: nothing equity- or chart-keyed carries an
+        # overnight timestamp.
+        fresh_equity = [
+                item for msg in equities for item in msg.get('content', [])
+                if item.get('QUOTE_TIME_MILLIS', 0) >= session_start_ms
+                or item.get('TRADE_TIME_MILLIS', 0) >= session_start_ms]
+        assert not fresh_equity, (
+                f'LEVELONE_EQUITIES carried {len(fresh_equity)} '
+                'items timestamped inside the overnight session — '
+                'Schwab may have wired overnight streaming; '
+                'investigate and re-enshrine')
+        fresh_charts = [
+                item for msg in charts for item in msg.get('content', [])
+                if item.get('CHART_TIME_MILLIS', 0) >= session_start_ms]
+        assert not fresh_charts, (
+                f'CHART_EQUITY carried {len(fresh_charts)} bars from '
+                'inside the overnight session — investigate and '
+                're-enshrine')
+    finally:
+        stream_loop.run_until_complete(
+                stream_client.level_one_equity_unsubs(['SPY']))
+        stream_loop.run_until_complete(
+                stream_client.level_one_futures_unsubs(['/ES']))
+        stream_loop.run_until_complete(
+                stream_client.chart_equity_unsubs(['SPY']))

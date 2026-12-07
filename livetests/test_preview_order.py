@@ -1092,3 +1092,23 @@ def test_requested_destination_rejected_market_order(
     assert resp.json()['message'] == \
             'A validation error occurred while processing the ' \
             'request.'
+
+
+################################################################################
+# 23/5 overnight session
+
+@pytest.mark.parametrize('session_value', ['EXTO', 'OVERNIGHT'])
+def test_overnight_session_values_rejected(live_client, account_hash,
+                                           session_value):
+    '''With 23/5 trading live, there is still no way to express an
+    overnight-session order: the plausible session values are
+    rejected at validation. Combined with SEAMLESS being documented
+    as "all trading sessions except the overnight session", API order
+    entry cannot target the overnight session at all. If this fails,
+    investigate what overnight order entry looks like and
+    re-enshrine.'''
+    spec = equities.equity_buy_limit('AAPL', 1, '350.00').build()
+    spec['session'] = session_value
+    resp = live_client.preview_order(account_hash, spec)
+    assert resp.status_code == 400, resp.text[:300]
+    assert 'Invalid value' in resp.text
