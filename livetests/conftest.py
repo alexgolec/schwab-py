@@ -144,3 +144,41 @@ def market_is_open(live_client, market):
                     f'market-hours API (status {resp.status_code})')
     products = resp.json()[market.value]
     return any(p['isOpen'] for p in products.values())
+
+
+def in_overnight_window():
+    '''True if the current wall-clock time in America/New_York falls
+    within a scheduled 23/5 overnight session: 9:00pm-4:00am ET on
+    sessions beginning Sunday through Thursday evenings. The one-hour
+    maintenance pause (8-9pm Mon-Thu) precedes the window and is never
+    inside it. Does not account for holidays or halts — a test gated
+    on this that fails on a holiday eve should be investigated before
+    assuming regression.'''
+    import datetime
+    import zoneinfo
+    now = datetime.datetime.now(zoneinfo.ZoneInfo('America/New_York'))
+    if not (now.hour >= 21 or now.hour < 4):
+        return False
+    # The session belongs to the evening it started: before midnight
+    # that's today, after midnight it's yesterday.
+    if now.hour < 4:
+        start = now - datetime.timedelta(days=1)
+    else:
+        start = now
+    # Sessions start Sunday (weekday 6) through Thursday (weekday 3).
+    return start.weekday() in (6, 0, 1, 2, 3)
+
+
+def overnight_session_start_ms():
+    '''Epoch-millis of the current overnight session's 9pm ET open.
+    Only meaningful when in_overnight_window() is true.'''
+    import datetime
+    import zoneinfo
+    et = zoneinfo.ZoneInfo('America/New_York')
+    now = datetime.datetime.now(et)
+    start_day = now.date()
+    if now.hour < 4:
+        start_day -= datetime.timedelta(days=1)
+    start = datetime.datetime.combine(
+            start_day, datetime.time(21, 0), tzinfo=et)
+    return int(start.timestamp() * 1000)

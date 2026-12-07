@@ -538,3 +538,72 @@ def test_mutual_fund_fields_matrix(live_client, field, expected):
     entry = resp.json()['SWPPX']
     assert _sections(entry) == expected
 
+
+
+################################################################################
+# 23/5 overnight session
+
+def _overnight_quote(live_client):
+    resp = live_client.get_quotes(['SPY'])
+    assert resp.status_code == 200
+    return resp.json()['SPY']
+
+
+def test_overnight_extended_book_live(live_client):
+    '''During the overnight session the extended section is the only
+    live view of equity price discovery: bid/ask positive and
+    two-sided, quoteTime within the last minute. Verified against
+    launch-night behavior; if this fails inside the window, either
+    overnight trading is not running (holiday/halt — investigate
+    before assuming regression) or the data moved.'''
+    if not conftest.in_overnight_window():
+        pytest.skip('outside the overnight session window (9pm-4am '
+                    'ET, Sun-Thu nights)')
+    ext = _overnight_quote(live_client)['extended']
+    _check_price(ext['bidPrice'], positive=True)
+    _check_price(ext['askPrice'], positive=True)
+    assert ext['bidPrice'] <= ext['askPrice']
+    now_ms = _now_ms()
+    assert now_ms - ext['quoteTime'] < 60_000, \
+            'extended quoteTime is stale inside the overnight window'
+
+
+def test_overnight_quote_sections_frozen(live_client):
+    '''While the extended book is live overnight, the main quote
+    section stays frozen at the 8pm ET close and the regular section
+    is null/zeroed — neither reflects overnight activity.'''
+    if not conftest.in_overnight_window():
+        pytest.skip('outside the overnight session window (9pm-4am '
+                    'ET, Sun-Thu nights)')
+    entry = _overnight_quote(live_client)
+    session_start_ms = conftest.overnight_session_start_ms()
+
+    quote = entry['quote']
+    for time_key in ('bidTime', 'askTime', 'quoteTime', 'tradeTime'):
+        assert quote[time_key] < session_start_ms, \
+                f'quote.{time_key} is inside the overnight session — ' \
+                'the main book may have started tracking overnight ' \
+                'trading; investigate and re-enshrine'
+
+    regular = entry['regular']
+    assert not regular.get('quoteTime'), \
+            'regular section carries a timestamp overnight — ' \
+            'investigate and re-enshrine'
+
+
+def test_overnight_extended_volume_zero(live_client):
+    '''DOCUMENTING, NOT ENDORSING: overnight volume is not accounted
+    anywhere — extended.totalVolume reads 0 while trades are visibly
+    executing (live tradeTime/lastSize). If this fails, Schwab
+    started counting overnight volume; investigate where it is
+    tallied and re-enshrine.'''
+    if not conftest.in_overnight_window():
+        pytest.skip('outside the overnight session window (9pm-4am '
+                    'ET, Sun-Thu nights)')
+    ext = _overnight_quote(live_client)['extended']
+    session_start_ms = conftest.overnight_session_start_ms()
+    assert ext['tradeTime'] >= session_start_ms, \
+            'no overnight trade visible — cannot verify volume ' \
+            'accounting (session may be inactive; investigate before ' \
+            'assuming regression)'
+    assert ext['totalVolume'] == 0
