@@ -1022,3 +1022,73 @@ def test_price_offset_buy_side_matrix(live_client, account_hash):
                 account_hash, buy_tsl(link_type, offset))
         assert resp.status_code == 200, (link_type, offset,
                                          resp.text[:200])
+
+
+################################################################################
+# Routing and destination fields
+
+def test_destination_link_name_never_validated(live_client, account_hash):
+    '''DOCUMENTING, NOT ENDORSING: destinationLinkName accepts
+    arbitrary garbage — order validation never inspects the field.
+    Compare test_rejected_durations, where genuinely-validated
+    fields reject unrecognized values with ``Invalid value 'X'``.
+    Users reaching for set_destination_link_name as a venue selector
+    are sending an ignored string; see
+    https://github.com/alexgolec/schwab-py/issues/335.'''
+    spec = equities.equity_buy_limit('AAPL', 1, '350.00').build()
+    spec['destinationLinkName'] = 'GARBAGE_VENUE'
+    resp = live_client.preview_order(account_hash, spec)
+    assert resp.status_code == 200, resp.text[:300]
+
+
+def test_destination_link_name_not_echoed(live_client, account_hash):
+    '''Even a venue string Schwab's schema recognizes round-trips
+    to nothing: destinationLinkName appears nowhere in the preview
+    response, so the API gives no indication the value was even
+    read.'''
+    spec = equities.equity_buy_limit('AAPL', 1, '350.00').build()
+    spec['destinationLinkName'] = 'INET'
+    resp = live_client.preview_order(account_hash, spec)
+    assert resp.status_code == 200, resp.text[:300]
+    assert 'destinationLinkName' not in resp.text
+
+
+@pytest.mark.parametrize('venue', [
+        # The eleven values in Schwab's published order schema...
+        'INET', 'ECN_ARCA', 'CBOE', 'AMEX', 'PHLX', 'ISE', 'BOX',
+        'NYSE', 'NASDAQ', 'BATS', 'C2',
+        # ...plus the library-only AUTO and outright garbage, which
+        # fail identically: validation refuses the field itself,
+        # regardless of value.
+        'AUTO', 'GARBAGE_VENUE'])
+def test_requested_destination_rejected(live_client, account_hash,
+                                        venue):
+    '''requestedDestination — the actual venue selector in Schwab's
+    published order schema — is rejected for every probed value with
+    a flat 400 ``A validation error occurred while processing the
+    request.`` Notably NOT the ``Invalid value 'X'`` shape used for
+    unrecognized enum values: the field is processed by validation
+    and then refused, consistent with venue routing being disabled
+    or entitlement-gated for API order entry. If this test fails,
+    direct routing may have become usable — investigate which values
+    validate and re-enshrine.'''
+    spec = equities.equity_buy_limit('AAPL', 1, '350.00').build()
+    spec['requestedDestination'] = venue
+    resp = live_client.preview_order(account_hash, spec)
+    assert resp.status_code == 400, resp.text[:300]
+    assert resp.json()['message'] == \
+            'A validation error occurred while processing the ' \
+            'request.'
+
+
+def test_requested_destination_rejected_market_order(
+        live_client, account_hash):
+    '''The requestedDestination rejection is not limit-order-specific:
+    a market order with a schema-valid venue fails identically.'''
+    spec = equities.equity_buy_market('AAPL', 1).build()
+    spec['requestedDestination'] = 'INET'
+    resp = live_client.preview_order(account_hash, spec)
+    assert resp.status_code == 400, resp.text[:300]
+    assert resp.json()['message'] == \
+            'A validation error occurred while processing the ' \
+            'request.'

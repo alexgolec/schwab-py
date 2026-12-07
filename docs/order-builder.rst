@@ -344,21 +344,6 @@ With all that out of the way, order legs are relatively simple to specify.
 
 
 
-+++++++++++++++++++++
-Requested Destination
-+++++++++++++++++++++
-
-By default, Schwab sends trades to whichever exchange provides the best price.  
-This field allows you to request a destination exchange for your trade, although 
-whether your order is actually executed there is up to Schwab.
-
-.. autoclass:: schwab.orders.common::Destination
-  :members:
-  :undoc-members:
-.. automethod:: schwab.orders.generic.OrderBuilder.set_destination_link_name
-.. automethod:: schwab.orders.generic.OrderBuilder.clear_destination_link_name
-
-
 ++++++++++++++++++++
 Special Instructions
 ++++++++++++++++++++
