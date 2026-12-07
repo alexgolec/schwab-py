@@ -198,6 +198,17 @@ inspected ``destinationLinkName`` at all. Users who were setting it were
 sending an ignored string; simply delete the calls. All orders are routed at
 Schwab's discretion regardless.
 
+Level-one option ``STRIKE_TYPE`` renamed ``STRIKE_PRICE``
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Field 20 of the level-one options stream was exposed as
+``StreamClient.LevelOneOptionFields.STRIKE_TYPE``. Verified against live
+stream data, the field carries the contract's strike *price* — matching
+Schwab's own documentation — and "strike type" is not a meaningful concept in
+the feed. The enum member is renamed ``STRIKE_PRICE``, which also renames the
+key under which the value appears in relabeled stream messages. Update any
+references to the old name.
+
 AI Disclosure
 -------------
 

@@ -149,6 +149,58 @@ class RegisterRedactionsTest(unittest.TestCase):
         schwab.debug.register_redactions_from_response(resp)
         register_redactions.assert_not_called()
 
+class RegisterRedactionsGateTest(unittest.TestCase):
+    # Regression coverage for
+    # https://github.com/alexgolec/schwab-py/issues/246: response
+    # redaction collection is gated on enable_bug_report_logging, and
+    # the clients must use the real implementation rather than a
+    # shadowing no-op.
+
+    def setUp(self):
+        self.saved_enabled = schwab.debug._bug_report_logging_enabled
+
+    def tearDown(self):
+        schwab.debug._bug_report_logging_enabled = self.saved_enabled
+
+    @no_duplicates
+    @patch('schwab.debug.register_redactions', new_callable=Mock)
+    def test_no_collection_when_logging_not_enabled(
+            self, register_redactions):
+        schwab.debug._bug_report_logging_enabled = False
+        resp = MockResponse({'success': 1}, 200)
+        schwab.debug.register_redactions_from_response(resp)
+        register_redactions.assert_not_called()
+
+    @no_duplicates
+    @patch('schwab.debug.register_redactions', new_callable=Mock)
+    def test_collection_when_logging_enabled(self, register_redactions):
+        schwab.debug._bug_report_logging_enabled = True
+        resp = MockResponse({'success': 1}, 200)
+        schwab.debug.register_redactions_from_response(resp)
+        register_redactions.assert_called_with({'success': 1})
+
+    @no_duplicates
+    def test_schwab_era_account_keys_registered(self):
+        # The Schwab schema names the account identifier and its
+        # encrypted hash 'accountNumber' and 'hashValue'; the original
+        # patterns only caught their tda-era names (e.g. 'accountId').
+        schwab.debug.register_redactions(
+                {'accountNumber': '12345678', 'hashValue': 'ABC123HASH'})
+
+        self.assertIn('12345678', schwab.LOG_REDACTOR.redacted_strings)
+        self.assertIn('ABC123HASH', schwab.LOG_REDACTOR.redacted_strings)
+
+    @no_duplicates
+    def test_clients_use_real_redactor(self):
+        import schwab.client.asynchronous
+        import schwab.client.synchronous
+        for module in (schwab.client.synchronous,
+                       schwab.client.asynchronous):
+            self.assertIs(
+                    module.register_redactions_from_response,
+                    schwab.debug.register_redactions_from_response)
+
+
 class EnableDebugLoggingTest(unittest.TestCase):
 
     @patch('logging.Logger.addHandler')
