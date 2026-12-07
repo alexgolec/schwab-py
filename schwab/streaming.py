@@ -970,8 +970,8 @@ class StreamClient(EnumEnforcer):
         #: Net change
         NET_CHANGE = 19
 
-        #: Strike type
-        STRIKE_TYPE = 20
+        #: Strike price
+        STRIKE_PRICE = 20
 
         #: Contract type
         CONTRACT_TYPE = 21

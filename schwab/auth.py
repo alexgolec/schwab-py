@@ -11,6 +11,7 @@ import os
 import psutil
 import queue
 import sys
+import tempfile
 import time
 import urllib
 import urllib3
@@ -50,8 +51,29 @@ def __make_update_token_func(token_path):
     def update_token(t, *args, **kwargs):
         get_logger().info('Updating token to file %s', token_path)
 
-        with open(token_path, 'w') as f:
-            json.dump(t, f)
+        # Write to a temporary sibling and atomically rename it over the
+        # destination: a crash or serialization failure leaves the
+        # previous token intact, and readers only ever see complete
+        # files. The temp file must live in the same directory for the
+        # rename to be atomic. The mode is set before the rename so the
+        # token never exists world-readable — and tokens written by
+        # earlier versions are corrected the first time they refresh.
+        fd, tmp_path = tempfile.mkstemp(
+                dir=os.path.dirname(os.path.abspath(token_path)),
+                prefix='.schwab-token-', suffix='.tmp')
+        try:
+            os.chmod(tmp_path, 0o600)
+            with os.fdopen(fd, 'w') as f:
+                json.dump(t, f)
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(tmp_path, token_path)
+        except BaseException:
+            try:
+                os.unlink(tmp_path)
+            except OSError:
+                pass
+            raise
     return update_token
 
 

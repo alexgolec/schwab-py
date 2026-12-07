@@ -195,6 +195,9 @@ Current Quotes
 
 .. automethod:: schwab.client.Client.get_quote
 .. automethod:: schwab.client.Client.get_quotes
+.. autoclass:: schwab.client.Client.Quote
+  :members:
+  :undoc-members:
 
 .. _option_chain:
 

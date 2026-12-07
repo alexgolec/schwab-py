@@ -385,6 +385,40 @@ class ClientFromTokenFileTest(unittest.TestCase):
             })
 
     @no_duplicates
+    def test_update_token_file_permissions(self):
+        # Regression coverage for
+        # https://github.com/alexgolec/schwab-py/issues/231: the token
+        # carries full account access and must not be group- or
+        # world-readable, even when replacing a token file written by
+        # an earlier, less careful version.
+        self.write_token()
+        os.chmod(self.token_path, 0o644)
+
+        update_token = getattr(
+                auth, '__make_update_token_func')(self.token_path)
+        update_token({'token': 'refreshed'})
+
+        mode = os.stat(self.token_path).st_mode & 0o777
+        self.assertEqual(0o600, mode)
+
+    @no_duplicates
+    def test_update_token_failed_write_preserves_existing(self):
+        # A serialization failure must not destroy the existing token:
+        # the partial write lands in the temporary sibling and the
+        # destination is never touched.
+        self.write_token()
+
+        update_token = getattr(
+                auth, '__make_update_token_func')(self.token_path)
+        with self.assertRaises(TypeError):
+            update_token({'unserializable': object()})
+
+        with open(self.token_path, 'r') as f:
+            self.assertEqual(json.load(f), self.token)
+        self.assertEqual(sorted(os.listdir(self.tmp_dir.name)),
+                         ['token.json'])
+
+    @no_duplicates
     @patch('schwab.auth.Client')
     @patch('schwab.auth.OAuth2Client', new_callable=MockOAuthClient)
     @patch('schwab.auth.AsyncOAuth2Client', new_callable=MockAsyncOAuthClient)

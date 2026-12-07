@@ -45,11 +45,21 @@ class LogRedactor:
         return msg
 
 
+_bug_report_logging_enabled = False
+
+
 def register_redactions_from_response(resp):
     '''
     Convenience method that calls ``register_redactions`` if resp represents a
     successful response. Note this method assumes that resp has a JSON contents.
+
+    Collection only happens once :func:`enable_bug_report_logging` has been
+    called: the parse-and-walk of every response, and the unbounded set of
+    strings retained for redaction, are costs that belong exclusively to the
+    debugging mode that documents them.
     '''
+    if not _bug_report_logging_enabled:
+        return
     if resp.status_code == httpx2.codes.OK:
         try:
             register_redactions(resp.json())
@@ -59,7 +69,11 @@ def register_redactions_from_response(resp):
 
 def register_redactions(obj, key_path=None,
                         bad_patterns=[
-                            'auth', 'acl', 'displayname', 'id', 'key', 'token'],
+                            'auth', 'acl', 'displayname', 'id', 'key', 'token',
+                            # Schwab-era names for the account identifier and
+                            # its encrypted hash; the patterns above only catch
+                            # them under their tda-era names ('accountId').
+                            'accountnumber', 'hashvalue'],
                         whitelisted=set([
                             'requestid',
                             'token_type',
@@ -115,6 +129,9 @@ def _enable_bug_report_logging(output=None, loggers=None):
     Module-internal version of :func:`enable_bug_report_logging`, intended for
     use in tests.
     '''
+    global _bug_report_logging_enabled
+    _bug_report_logging_enabled = True
+
     if loggers is None:
         loggers = (
             schwab.auth.get_logger(),
